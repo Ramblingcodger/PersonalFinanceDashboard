@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RupeeWise — Personal Finance Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Toast notification container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- AUTHENTICATION VIEW -->
+  <section id="auth-view" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-logo">₹</div>
+        <div>
+          <h1>RupeeWise</h1>
+          <p class="muted">Personal Finance &amp; UPI Expense Tracker</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs" role="tablist">
+        <button id="tab-login" class="auth-tab active" type="button">Log In</button>
+        <button id="tab-register" class="auth-tab" type="button">Create Account</button>
+      </div>
+
+      <div id="auth-error" class="alert alert-danger hidden"></div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="auth-form">
+        <div class="form-group">
+          <label for="login-email">Email Address</label>
+          <input id="login-email" type="email" placeholder="you@example.com" required autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" placeholder="Enter your password" required autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Log In to Dashboard</button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="auth-form hidden">
+        <div class="form-group">
+          <label for="reg-name">Full Name</label>
+          <input id="reg-name" type="text" placeholder="e.g. Aarav Sharma" required minlength="2" />
+        </div>
+        <div class="form-group">
+          <label for="reg-email">Email Address</label>
+          <input id="reg-email" type="email" placeholder="you@example.com" required autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password</label>
+          <input id="reg-password" type="password" placeholder="Minimum 6 characters" required minlength="6" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Create Free Account</button>
+      </form>
+
+      <p class="auth-note">
+        Your bank &amp; UPI CSV data stays local in your own SQLite database. Never connects to real bank accounts.
+      </p>
+    </div>
+  </section>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Mobile sidebar backdrop -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-logo small">₹</div>
+        <div>
+          <span class="brand-title">RupeeWise</span>
+          <span class="brand-subtitle">INR Finance Hub</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-section="overview" type="button">
+          <span class="nav-icon">📊</span>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-section="transactions" type="button">
+          <span class="nav-icon">🧾</span>
+          <span>Transactions</span>
+        </button>
+        <button class="nav-item" data-section="upload" type="button">
+          <span class="nav-icon">📤</span>
+          <span>Upload CSV</span>
+        </button>
+        <button class="nav-item" data-section="budgets" type="button">
+          <span class="nav-icon">🎯</span>
+          <span>Monthly Budget</span>
+        </button>
+        <button class="nav-item" data-section="reports" type="button">
+          <span class="nav-icon">📄</span>
+          <span>Export Reports</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-pill">
+          <div id="user-avatar" class="user-avatar">U</div>
+          <div class="user-meta">
+            <div id="user-display-name" class="user-name">User</div>
+            <div id="user-display-email" class="user-email">user@example.com</div>
+          </div>
+        </div>
+        <button id="logout-btn" class="btn btn-outline btn-full" type="button">Log Out</button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" class="icon-btn mobile-only" type="button" aria-label="Open menu">☰</button>
+          <div>
+            <h2 id="page-title">Dashboard Overview</h2>
+            <p id="page-subtitle" class="muted">Track income, expenses, savings, and UPI spending patterns in ₹</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <label class="inline-select-label" for="global-month-filter">
+            <span>Month:</span>
+            <select id="global-month-filter" class="select-input">
+              <option value="">All Months</option>
+            </select>
+          </label>
+          <button id="quick-sample-btn" class="btn btn-secondary" type="button">Load Sample Data</button>
+        </div>
+      </header>
+
+      <!-- Budget Alert Banner (shown dynamically at 80% / 100%) -->
+      <div id="global-budget-banner" class="alert hidden"></div>
+
+      <!-- SECTION 1: DASHBOARD OVERVIEW -->
+      <section id="section-overview" class="page-section active">
+        <!-- Onboarding Empty State -->
+        <div id="empty-state-card" class="card empty-state hidden">
+          <h3>Welcome to RupeeWise!</h3>
+          <p class="muted">
+            You do not have any transactions yet. Load our sample Indian bank &amp; UPI statement to explore all charts right away, or upload your own CSV file.
+          </p>
+          <div class="btn-row">
+            <button id="empty-load-sample-btn" class="btn btn-primary" type="button">Load Sample Transactions</button>
+            <button id="empty-go-upload-btn" class="btn btn-outline" type="button">Upload My CSV</button>
+          </div>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label">Total Income</div>
+            <div id="kpi-income" class="kpi-value text-success">₹0.00</div>
+            <div class="kpi-hint">Salary, freelance &amp; credits</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Total Expenses</div>
+            <div id="kpi-expenses" class="kpi-value text-danger">₹0.00</div>
+            <div class="kpi-hint">UPI, cards &amp; bill debits</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Net Savings</div>
+            <div id="kpi-savings" class="kpi-value">₹0.00</div>
+            <div id="kpi-savings-rate" class="kpi-hint">0% savings rate</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Unusual Expenses</div>
+            <div id="kpi-unusual" class="kpi-value text-warning">0</div>
+            <div id="kpi-unusual-hint" class="kpi-hint">Large outlier alert</div>
+          </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="charts-grid">
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Spending by Category</h3>
+                <p class="muted">Auto-categorised expenses (editable anytime)</p>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="category-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Monthly Spending Trends</h3>
+                <p class="muted">Income vs. expenses across months</p>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="trends-chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Analytics Grid -->
+        <div class="analytics-grid">
+          <div class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>Top 10 Merchants</h3>
+                <p class="muted">Where most of your spending goes</p>
+              </div>
+            </div>
+            <div class="chart-box tall">
+              <canvas id="merchants-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3>Unusually Large Transactions</h3>
+                <p id="unusual-threshold-text" class="muted">Detected automatically using spending outliers</p>
+              </div>
+            </div>
+            <div id="unusual-list" class="unusual-list">
+              <p class="muted">No unusually large transactions detected.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: TRANSACTIONS -->
+      <section id="section-transactions" class="page-section hidden">
+        <div class="card">
+          <div class="filters-bar">
+            <input id="filter-search" class="text-input" type="search" placeholder="Search merchant, UPI note, or mode..." />
+            <select id="filter-category" class="select-input">
+              <option value="">All Categories</option>
+              <option value="Food">Food</option>
+              <option value="Travel">Travel</option>
+              <option value="Shopping">Shopping</option>
+              <option value="Bills">Bills</option>
+              <option value="Education">Education</option>
+              <option value="Entertainment">Entertainment</option>
+              <option value="Other">Other</option>
+            </select>
+            <select id="filter-type" class="select-input">
+              <option value="">All Types</option>
+              <option value="Debit">Debit (Expense)</option>
+              <option value="Credit">Credit (Income)</option>
+            </select>
+            <select id="filter-sort" class="select-input">
+              <option value="date_desc">Newest First</option>
+              <option value="date_asc">Oldest First</option>
+              <option value="amount_desc">Highest Amount</option>
+              <option value="amount_asc">Lowest Amount</option>
+            </select>
+            <label class="checkbox-label">
+              <input id="filter-unusual" type="checkbox" />
+              <span>Unusual only</span>
+            </label>
+          </div>
+
+          <div class="table-meta">
+            <span id="txn-count-label" class="muted">Showing 0 transactions</span>
+            <span class="muted">Tip: Change any category directly using its dropdown.</span>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Merchant &amp; Description</th>
+                  <th>Mode</th>
+                  <th>Category</th>
+                  <th>Type</th>
+                  <th class="text-right">Amount (₹)</th>
+                  <th class="text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody id="transactions-tbody">
+                <tr>
+                  <td colspan="7" class="text-center muted">No transactions found.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: UPLOAD CSV -->
+      <section id="section-upload" class="page-section hidden">
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>Upload Bank or UPI Statement (.csv)</h3>
+            <p class="muted">
+              We automatically clean currency symbols, parse dates, extract merchant names, and sort transactions into Food, Travel, Shopping, Bills, Education, Entertainment, or Other.
+            </p>
+
+            <form id="csv-upload-form" class="upload-box">
+              <input id="csv-file-input" type="file" accept=".csv" required />
+              <p class="muted small-text">Maximum file size: 5 MB. Only .csv files are accepted.</p>
+              <button type="submit" class="btn btn-primary">Upload &amp; Process CSV</button>
+            </form>
+
+            <div id="upload-result" class="alert hidden"></div>
+
+            <div class="divider"></div>
+            <div class="btn-row">
+              <button id="upload-load-sample-btn" class="btn btn-secondary" type="button">Load Sample Statement</button>
+              <button id="clear-data-btn" class="btn btn-danger-outline" type="button">Clear All Transactions</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Supported CSV Format</h3>
+            <p class="muted">Your CSV can use either a single <strong>Amount + Type</strong> format or separate <strong>Debit / Credit</strong> columns:</p>
+            <pre class="code-sample">Date,Description,Type,Amount,Payment_Mode
+2026-11-01,Salary Credit - TechCorp,Credit,85000.00,NEFT
+2026-11-02,UPI/SWIGGY/order12@okicici,Debit,485.50,UPI
+2026-11-04,INDIGO AIRLINES BOOKING,Debit,6850.00,Card</pre>
+            <ul class="help-list">
+              <li><strong>Dates:</strong> Supports <code>YYYY-MM-DD</code> and <code>DD-MM-YYYY</code> / <code>DD/MM/YYYY</code>.</li>
+              <li><strong>Amounts:</strong> Automatically cleans <code>₹</code>, <code>INR</code>, and commas like <code>1,250.00</code>.</li>
+              <li><strong>Safety:</strong> Invalid or blank rows are safely skipped without crashing.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 4: MONTHLY BUDGET -->
+      <section id="section-budgets" class="page-section hidden">
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>Set Monthly Budget</h3>
+            <p class="muted">Receive automatic alerts when your monthly expenses reach <strong>80%</strong> or <strong>100%</strong> of your limit.</p>
+
+            <form id="budget-form" class="stack-form">
+              <div class="form-group">
+                <label for="budget-month-input">Month</label>
+                <input id="budget-month-input" type="month" required />
+              </div>
+              <div class="form-group">
+                <label for="budget-limit-input">Monthly Spending Limit (₹)</label>
+                <input id="budget-limit-input" type="number" min="1" step="0.01" placeholder="e.g. 25000" required />
+              </div>
+              <button type="submit" class="btn btn-primary">Save Monthly Budget</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Budget Progress &amp; Alerts</h3>
+            <div id="budget-status-card" class="budget-status-box">
+              <p class="muted">Loading budget status...</p>
+            </div>
+            <div class="progress-track">
+              <div id="budget-progress-bar" class="progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="progress-markers">
+              <span>0%</span>
+              <span>80% Warning</span>
+              <span>100% Limit</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-20">
+          <h3>Saved Monthly Budgets</h3>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th class="text-right">Budget Limit</th>
+                  <th class="text-right">Spent</th>
+                  <th class="text-right">Remaining</th>
+                  <th class="text-right">Usage</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="budget-history-tbody">
+                <tr><td colspan="6" class="text-center muted">No budgets saved yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 5: REPORTS & EXPORT -->
+      <section id="section-reports" class="page-section hidden">
+        <div class="card">
+          <h3>Export Financial Reports</h3>
+          <p class="muted">
+            Download your transactions and INR spending summary as a formatted PDF report or spreadsheet-ready CSV.
+            Exports respect the active Month and Transaction filters.
+          </p>
+
+          <div class="export-cards">
+            <div class="export-option">
+              <h4>PDF Financial Summary</h4>
+              <p class="muted">Includes Total Income, Expenses, Savings, Category Breakdown, Unusual Transactions, and recent ledger.</p>
+              <button id="export-pdf-btn" class="btn btn-primary" type="button">Download PDF Report</button>
+            </div>
+
+            <div class="export-option">
+              <h4>CSV Data Export</h4>
+              <p class="muted">Cleaned transactions with merchants, manual category edits, payment mode, and anomaly flags.</p>
+              <button id="export-csv-btn" class="btn btn-secondary" type="button">Download CSV Report</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

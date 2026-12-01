@@ -1,0 +1,13 @@
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local SQLite database (auto-created on first run)
+*.db
+*.sqlite3
+
+# OS files
+.DS_Store
+Thumbs.db
