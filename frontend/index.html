@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="/css/styles.css?v=2" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -238,6 +238,61 @@
 
       <!-- SECTION 2: TRANSACTIONS -->
       <section id="section-transactions" class="page-section hidden">
+        <div class="card mb-20">
+          <div class="card-header">
+            <div>
+              <h3>Add Your Own Transaction</h3>
+              <p class="muted">Type an income or expense entry directly, or upload a full bank/UPI CSV in the Upload CSV tab.</p>
+            </div>
+          </div>
+          <form id="manual-txn-form" class="manual-txn-form">
+            <div class="form-group">
+              <label for="manual-date">Date</label>
+              <input id="manual-date" class="text-input" type="date" required />
+            </div>
+            <div class="form-group span-2">
+              <label for="manual-desc">Merchant / Description</label>
+              <input id="manual-desc" class="text-input" type="text" placeholder="e.g. Swiggy, Uber, Salary" required />
+            </div>
+            <div class="form-group">
+              <label for="manual-type">Type</label>
+              <select id="manual-type" class="select-input">
+                <option value="Debit">Debit (Expense)</option>
+                <option value="Credit">Credit (Income)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="manual-amount">Amount (₹)</label>
+              <input id="manual-amount" class="text-input" type="number" min="0.01" step="0.01" placeholder="e.g. 450" required />
+            </div>
+            <div class="form-group">
+              <label for="manual-mode">Payment Mode</label>
+              <select id="manual-mode" class="select-input">
+                <option value="UPI">UPI</option>
+                <option value="Card">Card</option>
+                <option value="NetBanking">NetBanking</option>
+                <option value="Cash">Cash</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="manual-category">Category</label>
+              <select id="manual-category" class="select-input">
+                <option value="Auto">Auto-Categorise</option>
+                <option value="Food">Food</option>
+                <option value="Travel">Travel</option>
+                <option value="Shopping">Shopping</option>
+                <option value="Bills">Bills</option>
+                <option value="Education">Education</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div class="form-group form-submit-group">
+              <button type="submit" class="btn btn-primary">+ Add Transaction</button>
+            </div>
+          </form>
+        </div>
+
         <div class="card">
           <div class="filters-bar">
             <input id="filter-search" class="text-input" type="search" placeholder="Search merchant, UPI note, or mode..." />
@@ -384,10 +439,11 @@
                   <th class="text-right">Remaining</th>
                   <th class="text-right">Usage</th>
                   <th>Status</th>
+                  <th class="text-center">Action</th>
                 </tr>
               </thead>
               <tbody id="budget-history-tbody">
-                <tr><td colspan="6" class="text-center muted">No budgets saved yet.</td></tr>
+                <tr><td colspan="7" class="text-center muted">No budgets saved yet.</td></tr>
               </tbody>
             </table>
           </div>

@@ -4,11 +4,19 @@ loading sample data, searching/filtering transactions, and editing categories.
 """
 
 import os
+import re
 from flask import Blueprint, jsonify, request
 from backend.auth import get_current_user_id, login_required
-from backend.config import CATEGORIES, SAMPLE_CSV_PATH
-from backend.csv_processor import parse_and_clean_csv, refresh_unusual_flags
+from backend.config import CATEGORIES, SAMPLE_CSV_PATH, TRANSACTION_TYPES
+from backend.csv_processor import (
+    categorise_transaction,
+    extract_merchant,
+    parse_and_clean_csv,
+    refresh_unusual_flags,
+)
 from backend.database import get_db_connection
+
+DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 transactions_bp = Blueprint("transactions", __name__, url_prefix="/api/transactions")
 
@@ -107,6 +115,76 @@ def load_sample_data():
         ),
         201,
     )
+
+
+@transactions_bp.route("", methods=["POST"])
+@login_required
+def create_transaction():
+    """Allow a user to manually add a single transaction (no CSV required)."""
+    data = request.get_json(silent=True) or {}
+    txn_date = str(data.get("txn_date", "")).strip()
+    description = re.sub(r"\s+", " ", str(data.get("description", ""))).strip()
+    txn_type = str(data.get("txn_type", "Debit")).strip().title()
+    payment_mode = str(data.get("payment_mode", "UPI")).strip() or "UPI"
+    requested_cat = str(data.get("category", "")).strip()
+
+    if not DATE_REGEX.match(txn_date):
+        return jsonify({"error": "Please select a valid date (YYYY-MM-DD)."}), 400
+    if not description:
+        return jsonify({"error": "Please enter a description or merchant name."}), 400
+    if txn_type not in TRANSACTION_TYPES:
+        return jsonify({"error": "Transaction type must be Credit or Debit."}), 400
+
+    try:
+        amount = round(float(data.get("amount")), 2)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Amount must be a valid positive number."}), 400
+    if amount <= 0:
+        return jsonify({"error": "Amount must be greater than ₹0."}), 400
+
+    if requested_cat and requested_cat != "Auto":
+        if requested_cat not in CATEGORIES:
+            return jsonify({"error": f"Invalid category. Choose one of: {', '.join(CATEGORIES)}."}), 400
+        category = requested_cat
+    else:
+        category = categorise_transaction(description, txn_type)
+
+    record = {
+        "txn_date": txn_date,
+        "description": description[:255],
+        "merchant": extract_merchant(description),
+        "txn_type": txn_type,
+        "amount": amount,
+        "category": category,
+        "payment_mode": payment_mode[:30],
+    }
+
+    user_id = get_current_user_id()
+    conn = get_db_connection()
+    try:
+        threshold = _insert_transactions(conn, user_id, [record])
+        created = conn.execute(
+            """
+            SELECT id, txn_date, description, merchant, txn_type, amount, category, payment_mode, is_unusual
+            FROM transactions
+            WHERE user_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        return (
+            jsonify(
+                {
+                    "message": f"Added {txn_type.lower()} of ₹{amount:,.2f} ({category}).",
+                    "transaction": dict(created),
+                    "unusual_threshold": threshold,
+                }
+            ),
+            201,
+        )
+    finally:
+        conn.close()
 
 
 @transactions_bp.route("", methods=["GET"])

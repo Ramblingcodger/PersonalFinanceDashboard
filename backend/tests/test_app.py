@@ -191,6 +191,13 @@ def test_monthly_budget_alerts_80_and_100(client):
     assert resp_ok.status_code == 200
     assert resp_ok.get_json()["budget"]["alert_level"] == "ok"
 
+    # Delete saved monthly budget
+    del_resp = client.delete("/api/budgets/2026-11")
+    assert del_resp.status_code == 200
+    after_del = client.get("/api/budgets?month=2026-11").get_json()
+    assert after_del["current"]["alert_level"] == "unset"
+    assert after_del["history"] == []
+
 
 def test_export_csv_and_pdf_and_user_isolation(client):
     register_and_login(client, full_name="User One", email="user1@example.com")
@@ -228,4 +235,45 @@ def test_frontend_static_assets_served(client):
     ):
         resp = client.get(path)
         assert resp.status_code == 200, f"Expected 200 for {path}, got {resp.status_code}"
+
+
+def test_manual_add_transaction(client):
+    register_and_login(client)
+
+    # Auto-categorised manual expense
+    resp = client.post(
+        "/api/transactions",
+        json={
+            "txn_date": "2026-12-05",
+            "description": "UPI/SWIGGY/lunch@okicici",
+            "txn_type": "Debit",
+            "amount": 450.0,
+            "payment_mode": "UPI",
+            "category": "Auto",
+        },
+    )
+    assert resp.status_code == 201
+    txn = resp.get_json()["transaction"]
+    assert txn["merchant"] == "Swiggy"
+    assert txn["category"] == "Food"
+    assert txn["amount"] == 450.0
+
+    # Manual income entry
+    inc = client.post(
+        "/api/transactions",
+        json={
+            "txn_date": "2026-12-01",
+            "description": "Freelance Design Project",
+            "txn_type": "Credit",
+            "amount": 15000.0,
+            "payment_mode": "NetBanking",
+        },
+    )
+    assert inc.status_code == 201
+
+    dash = client.get("/api/dashboard/summary").get_json()
+    assert dash["total_income"] == 15000.0
+    assert dash["total_expenses"] == 450.0
+    assert dash["savings"] == 14550.0
+
 

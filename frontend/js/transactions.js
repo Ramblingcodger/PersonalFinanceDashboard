@@ -19,6 +19,43 @@ export function initTransactions({ getSelectedMonth, onDataChanged }) {
   const uploadResult = document.getElementById("upload-result");
   const clearDataBtn = document.getElementById("clear-data-btn");
 
+  const manualForm = document.getElementById("manual-txn-form");
+  const manualDate = document.getElementById("manual-date");
+  const manualDesc = document.getElementById("manual-desc");
+  const manualType = document.getElementById("manual-type");
+  const manualAmount = document.getElementById("manual-amount");
+  const manualMode = document.getElementById("manual-mode");
+  const manualCategory = document.getElementById("manual-category");
+
+  // Default manual transaction date to today
+  if (manualDate && !manualDate.value) {
+    manualDate.value = new Date().toISOString().slice(0, 10);
+  }
+
+  manualForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest("/api/transactions", {
+        method: "POST",
+        body: JSON.stringify({
+          txn_date: manualDate.value,
+          description: manualDesc.value.trim(),
+          txn_type: manualType.value,
+          amount: parseFloat(manualAmount.value),
+          payment_mode: manualMode.value,
+          category: manualCategory.value,
+        }),
+      });
+      showToast(res.message, "success");
+      manualDesc.value = "";
+      manualAmount.value = "";
+      manualCategory.value = "Auto";
+      await onDataChanged();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
+
   function buildFilterQuery() {
     const params = new URLSearchParams();
     const search = searchInput.value.trim();

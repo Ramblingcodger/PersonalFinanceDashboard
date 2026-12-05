@@ -142,3 +142,25 @@ def set_budget():
         return jsonify({"message": f"Monthly budget saved for {month}.", "budget": status})
     finally:
         conn.close()
+
+
+@budgets_bp.route("/<string:month>", methods=["DELETE"])
+@login_required
+def delete_budget(month: str):
+    """Remove a saved monthly budget for the logged-in user."""
+    if not MONTH_REGEX.match(month):
+        return jsonify({"error": "Month must be in YYYY-MM format."}), 400
+
+    user_id = get_current_user_id()
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute(
+            "DELETE FROM budgets WHERE user_id = ? AND month = ?",
+            (user_id, month),
+        )
+        conn.commit()
+        if cursor.rowcount == 0:
+            return jsonify({"error": f"No saved budget found for {month}."}), 404
+        return jsonify({"message": f"Removed saved budget for {month}."})
+    finally:
+        conn.close()

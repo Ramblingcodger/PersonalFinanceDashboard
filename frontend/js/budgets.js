@@ -62,7 +62,7 @@ export function initBudgets({ getSelectedMonth, onBudgetUpdated }) {
   function renderHistory(history) {
     if (!history || !history.length) {
       historyTbody.innerHTML =
-        '<tr><td colspan="6" class="text-center muted">No budgets saved yet.</td></tr>';
+        '<tr><td colspan="7" class="text-center muted">No budgets saved yet.</td></tr>';
       return;
     }
 
@@ -77,11 +77,31 @@ export function initBudgets({ getSelectedMonth, onBudgetUpdated }) {
             <td class="text-right ${remainingClass}">${formatINR(item.remaining)}</td>
             <td class="text-right">${item.percentage}%</td>
             <td>${getStatusBadge(item.alert_level)}</td>
+            <td class="text-center">
+              <button class="btn-icon-del" data-delete-budget="${escapeHtml(item.month)}" type="button">Delete</button>
+            </td>
           </tr>
         `;
       })
       .join("");
   }
+
+  historyTbody.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-delete-budget]");
+    if (!btn) return;
+    const month = btn.dataset.deleteBudget;
+
+    try {
+      const res = await apiRequest(`/api/budgets/${encodeURIComponent(month)}`, {
+        method: "DELETE",
+      });
+      showToast(res.message, "info");
+      await loadBudgets();
+      await onBudgetUpdated();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  });
 
   async function loadBudgets() {
     const selectedMonth = getSelectedMonth();
