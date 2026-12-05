@@ -3,6 +3,7 @@ database.py - SQLite database connection and automatic schema setup.
 Creates all tables automatically on startup if they do not exist yet.
 """
 
+import secrets
 import sqlite3
 from flask import current_app, has_app_context
 from backend.config import DATABASE_PATH
@@ -28,7 +29,7 @@ def init_db(db_path=None):
     try:
         cursor = conn.cursor()
 
-        # Users table: stores account details and salted password hashes
+        # Users table: stores account details, salted password hashes, and live webhook token
         cursor.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -36,10 +37,18 @@ def init_db(db_path=None):
                 full_name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
+                webhook_token TEXT,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
             """
         )
+
+        # Safe migration if upgrading an existing database created before webhook_token
+        user_cols = {
+            row["name"] for row in cursor.execute("PRAGMA table_info(users);").fetchall()
+        }
+        if "webhook_token" not in user_cols:
+            cursor.execute("ALTER TABLE users ADD COLUMN webhook_token TEXT;")
 
         # Transactions table: each transaction belongs to a specific user
         cursor.execute(
@@ -87,3 +96,21 @@ def init_db(db_path=None):
         conn.commit()
     finally:
         conn.close()
+
+
+def ensure_user_webhook_token(conn, user_id: int) -> str:
+    """Return a user's personal webhook token, generating and saving one if absent."""
+    row = conn.execute(
+        "SELECT webhook_token FROM users WHERE id = ?",
+        (user_id,),
+    ).fetchone()
+    if row and row["webhook_token"]:
+        return row["webhook_token"]
+
+    token = secrets.token_urlsafe(24)
+    conn.execute(
+        "UPDATE users SET webhook_token = ? WHERE id = ?",
+        (token, user_id),
+    )
+    conn.commit()
+    return token

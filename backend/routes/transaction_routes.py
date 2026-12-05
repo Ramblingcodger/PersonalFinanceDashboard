@@ -5,6 +5,7 @@ loading sample data, searching/filtering transactions, and editing categories.
 
 import os
 import re
+from datetime import datetime
 from flask import Blueprint, jsonify, request
 from backend.auth import get_current_user_id, login_required
 from backend.config import CATEGORIES, SAMPLE_CSV_PATH, TRANSACTION_TYPES
@@ -12,9 +13,10 @@ from backend.csv_processor import (
     categorise_transaction,
     extract_merchant,
     parse_and_clean_csv,
+    parse_payment_sms,
     refresh_unusual_flags,
 )
-from backend.database import get_db_connection
+from backend.database import ensure_user_webhook_token, get_db_connection
 
 DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -314,5 +316,166 @@ def clear_all_transactions():
         cursor = conn.execute("DELETE FROM transactions WHERE user_id = ?", (user_id,))
         conn.commit()
         return jsonify({"message": f"Cleared {cursor.rowcount} transactions."})
+    finally:
+        conn.close()
+
+
+@transactions_bp.route("/live-status", methods=["GET"])
+@login_required
+def live_status():
+    """Lightweight endpoint polled by the frontend to detect newly arrived live transactions."""
+    user_id = get_current_user_id()
+    conn = get_db_connection()
+    try:
+        agg = conn.execute(
+            "SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS max_id FROM transactions WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        latest_row = conn.execute(
+            """
+            SELECT id, txn_date, merchant, txn_type, amount, category, payment_mode
+            FROM transactions
+            WHERE user_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        return jsonify(
+            {
+                "count": int(agg["cnt"]),
+                "latest_id": int(agg["max_id"]),
+                "latest_txn": dict(latest_row) if latest_row else None,
+            }
+        )
+    finally:
+        conn.close()
+
+
+@transactions_bp.route("/webhook-info", methods=["GET"])
+@login_required
+def webhook_info():
+    """Return the logged-in user's personal webhook token for live payment simulation."""
+    user_id = get_current_user_id()
+    conn = get_db_connection()
+    try:
+        token = ensure_user_webhook_token(conn, user_id)
+        return jsonify({"webhook_token": token})
+    finally:
+        conn.close()
+
+
+@transactions_bp.route("/parse-sms", methods=["POST"])
+@login_required
+def parse_sms_transaction():
+    """Parse a raw bank or UPI SMS alert and save it as a live transaction."""
+    data = request.get_json(silent=True) or {}
+    sms_text = str(data.get("sms_text", ""))
+    try:
+        record = parse_payment_sms(sms_text)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    user_id = get_current_user_id()
+    conn = get_db_connection()
+    try:
+        threshold = _insert_transactions(conn, user_id, [record])
+        created = conn.execute(
+            """
+            SELECT id, txn_date, description, merchant, txn_type, amount, category, payment_mode, is_unusual
+            FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        return (
+            jsonify(
+                {
+                    "message": f"Read SMS & added {record['txn_type']} of ₹{record['amount']:,.2f} at {record['merchant']} ({record['category']}).",
+                    "transaction": dict(created),
+                    "unusual_threshold": threshold,
+                }
+            ),
+            201,
+        )
+    finally:
+        conn.close()
+
+
+@transactions_bp.route("/live-webhook", methods=["POST"])
+def live_webhook():
+    """
+    Receive an incoming live online payment event (via active session OR X-Webhook-Token).
+    Supports either { sms_text } or structured { description, amount, txn_type, payment_mode, txn_date }.
+    """
+    data = request.get_json(silent=True) or {}
+    user_id = get_current_user_id()
+
+    conn = get_db_connection()
+    try:
+        if not user_id:
+            token = (request.headers.get("X-Webhook-Token") or "").strip()
+            if not token:
+                return jsonify({"error": "Authentication or X-Webhook-Token header required."}), 401
+            row = conn.execute(
+                "SELECT id FROM users WHERE webhook_token = ?", (token,)
+            ).fetchone()
+            if not row:
+                return jsonify({"error": "Invalid webhook token."}), 401
+            user_id = row["id"]
+
+        if data.get("sms_text"):
+            try:
+                record = parse_payment_sms(str(data["sms_text"]))
+            except ValueError as exc:
+                return jsonify({"error": str(exc)}), 400
+        else:
+            description = re.sub(r"\s+", " ", str(data.get("description", ""))).strip()
+            txn_type = str(data.get("txn_type", "Debit")).strip().title()
+            payment_mode = str(data.get("payment_mode", "UPI")).strip() or "UPI"
+            txn_date = str(data.get("txn_date") or datetime.now().strftime("%Y-%m-%d")).strip()
+
+            if not description:
+                return jsonify({"error": "Provide either sms_text or description + amount."}), 400
+            if not DATE_REGEX.match(txn_date):
+                return jsonify({"error": "txn_date must be YYYY-MM-DD."}), 400
+            if txn_type not in TRANSACTION_TYPES:
+                return jsonify({"error": "txn_type must be Credit or Debit."}), 400
+            try:
+                amount = round(float(data.get("amount")), 2)
+            except (TypeError, ValueError):
+                return jsonify({"error": "amount must be a valid positive number."}), 400
+            if amount <= 0:
+                return jsonify({"error": "amount must be greater than ₹0."}), 400
+
+            merchant = extract_merchant(description)
+            category = categorise_transaction(f"{merchant} {description}", txn_type)
+            record = {
+                "txn_date": txn_date,
+                "description": description[:255],
+                "merchant": merchant,
+                "txn_type": txn_type,
+                "amount": amount,
+                "category": category,
+                "payment_mode": payment_mode[:30],
+            }
+
+        threshold = _insert_transactions(conn, user_id, [record])
+        created = conn.execute(
+            """
+            SELECT id, txn_date, description, merchant, txn_type, amount, category, payment_mode, is_unusual
+            FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+        return (
+            jsonify(
+                {
+                    "message": f"Live payment received: ₹{record['amount']:,.2f} at {record['merchant']} ({record['category']}).",
+                    "transaction": dict(created),
+                    "unusual_threshold": threshold,
+                }
+            ),
+            201,
+        )
     finally:
         conn.close()

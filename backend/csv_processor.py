@@ -5,6 +5,7 @@ merchant extraction, and unusual transaction detection.
 
 import io
 import re
+from datetime import datetime
 import pandas as pd
 from backend.config import CATEGORIES
 
@@ -105,8 +106,8 @@ def extract_merchant(description: str) -> str:
 def _clean_merchant_label(label: str) -> str:
     """Normalize merchant text spacing and capitalization."""
     cleaned = re.sub(r"\s+", " ", label).strip()
-    # Keep mixed-case names readable, convert ALL CAPS to Title Case
-    if cleaned.isupper():
+    # Keep mixed-case names readable, convert ALL CAPS or all lowercase to Title Case
+    if cleaned.isupper() or cleaned.islower():
         cleaned = cleaned.title()
     return cleaned[:60] if cleaned else "Unknown"
 
@@ -375,3 +376,99 @@ def refresh_unusual_flags(conn, user_id: int) -> float | None:
 
     conn.commit()
     return threshold
+
+
+def parse_payment_sms(sms_text: str) -> dict:
+    """
+    Parse a raw Indian bank or UPI SMS/notification alert into a structured transaction.
+
+    Examples:
+      "Rs. 485.50 debited from A/c **4521 on 05-12-2026 to VPA swiggy@okicici (UPI Ref 123)."
+      "INR 2,499.00 spent on HDFC Card xx8812 at AMAZON PAY INDIA on 05-12-2026."
+      "Your A/c is credited with Rs 18,000.00 on 05-12-2026 from TECHCORP INDIA via NEFT."
+    """
+    raw = re.sub(r"\s+", " ", (sms_text or "")).strip()
+    if len(raw) < 8:
+        raise ValueError("Please paste a bank or UPI SMS notification message.")
+
+    lower = raw.lower()
+
+    # 1. Extract amount (requires currency indicator like Rs, INR, or ₹)
+    amt_match = re.search(
+        r"(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.\d{1,2})?)",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    if not amt_match:
+        raise ValueError(
+            "Could not find a rupee amount (e.g. Rs. 450, INR 1,200, or ₹500) in the message."
+        )
+
+    amount = round(float(amt_match.group(1).replace(",", "")), 2)
+    if amount <= 0:
+        raise ValueError("Transaction amount in the SMS must be greater than ₹0.")
+
+    # 2. Detect transaction type (Credit vs Debit)
+    credit_words = ("credited", "received", "deposited", "refund", "cashback")
+    debit_words = ("debited", "spent", "paid", "withdrawn", "sent", "deducted", "purchase")
+    if any(w in lower for w in credit_words):
+        txn_type = "Credit"
+    elif any(w in lower for w in debit_words):
+        txn_type = "Debit"
+    else:
+        raise ValueError(
+            "Could not tell whether this is a Debit or Credit (expected words like 'debited', 'spent', 'paid', or 'credited')."
+        )
+
+    # 3. Detect payment mode
+    if "upi" in lower or "vpa" in lower or "@" in raw:
+        payment_mode = "UPI"
+    elif any(tag in lower for tag in ("neft", "imps", "rtgs", "netbanking")):
+        payment_mode = "NetBanking"
+    elif "card" in lower:
+        payment_mode = "Card"
+    else:
+        payment_mode = "UPI"
+
+    # 4. Extract date (or default to today)
+    txn_date = datetime.now().strftime("%Y-%m-%d")
+    date_match = re.search(r"\b(\d{4}-\d{2}-\d{2}|\d{2}[-/]\d{2}[-/]\d{4})\b", raw)
+    if date_match:
+        date_str = date_match.group(1)
+        is_year_first = bool(re.match(r"^\d{4}-", date_str))
+        parsed_dt = pd.to_datetime(date_str, errors="coerce", dayfirst=not is_year_first)
+        if not pd.isna(parsed_dt):
+            txn_date = parsed_dt.strftime("%Y-%m-%d")
+
+    # 5. Extract merchant name from VPA or 'at/to/from <Merchant>'
+    merchant = None
+    vpa_match = re.search(r"\b([a-zA-Z0-9._-]+)@[a-zA-Z0-9.-]+\b", raw)
+    if vpa_match:
+        vpa_handle = re.sub(r"[._-]+", " ", vpa_match.group(1))
+        merchant = _clean_merchant_label(vpa_handle)
+
+    if not merchant:
+        phrase_match = re.search(
+            r"\b(?:at|to|from)\s+(?:vpa\s+)?([A-Za-z0-9 &._-]{2,50}?)(?=\s+(?:on|via|for|ref|upi|using)\b|[.(,]|$)",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if phrase_match:
+            candidate = phrase_match.group(1).strip()
+            if candidate.lower() not in {"a/c", "account", "your", "bank"}:
+                merchant = _clean_merchant_label(candidate)
+
+    if not merchant:
+        merchant = "Online Transfer" if txn_type == "Credit" else "Online Merchant"
+
+    category = categorise_transaction(f"{merchant} {raw}", txn_type)
+
+    return {
+        "txn_date": txn_date,
+        "description": raw[:255],
+        "merchant": merchant,
+        "txn_type": txn_type,
+        "amount": amount,
+        "category": category,
+        "payment_mode": payment_mode,
+    }

@@ -7,13 +7,15 @@ import { apiRequest, escapeHtml, formatINR, showToast } from "./api.js";
 import { initAuth } from "./auth.js";
 import { initBudgets, renderBudgetBanner } from "./budgets.js";
 import { renderCategoryChart, renderMerchantsChart, renderTrendsChart } from "./charts.js";
+import { initLiveSync } from "./live.js";
 import { initTransactions } from "./transactions.js";
 
 const PAGE_TITLES = {
   overview: ["Dashboard Overview", "Track income, expenses, savings, and UPI spending patterns in ₹"],
-  transactions: ["Transactions", "Search, filter, and manually recategorise your bank & UPI entries"],
+  transactions: ["Transactions", "Add, search, filter, and manually recategorise your bank & UPI entries"],
   upload: ["Upload CSV Statements", "Import bank or UPI CSV files with automatic cleaning & categorisation"],
   budgets: ["Monthly Budget & Alerts", "Set your monthly spending cap with automatic 80% and 100% alerts"],
+  live: ["Live Sync & SMS Reader", "Read bank/UPI SMS alerts and watch incoming online payments update live"],
   reports: ["Export Reports", "Download formatted PDF summaries or spreadsheet-ready CSV files"],
 };
 
@@ -108,6 +110,7 @@ function renderDashboard(data) {
 
 let transactionsModule = null;
 let budgetsModule = null;
+let liveModule = null;
 
 async function refreshAllData() {
   const month = getSelectedMonth();
@@ -121,9 +124,21 @@ async function refreshAllData() {
   ]);
 }
 
+liveModule = initLiveSync({
+  onLiveTransactionArrived: refreshAllData,
+});
+
 transactionsModule = initTransactions({
   getSelectedMonth,
-  onDataChanged: refreshAllData,
+  onDataChanged: async () => {
+    await refreshAllData();
+    try {
+      const status = await apiRequest("/api/transactions/live-status");
+      liveModule.syncBaselineId(status.latest_id);
+    } catch (_err) {
+      // Ignore baseline sync errors
+    }
+  },
 });
 
 budgetsModule = initBudgets({
@@ -148,11 +163,14 @@ const auth = initAuth({
     showSection("overview");
     try {
       await refreshAllData();
+      await liveModule.loadWebhookInfo();
+      liveModule.startPolling();
     } catch (err) {
       showToast(err.message, "error");
     }
   },
   onLoggedOut: () => {
+    liveModule.stopPolling();
     appShell.classList.add("hidden");
     authView.classList.remove("hidden");
     globalMonthSelect.value = "";

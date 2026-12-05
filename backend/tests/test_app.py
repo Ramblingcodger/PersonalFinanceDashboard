@@ -232,6 +232,7 @@ def test_frontend_static_assets_served(client):
         "/js/charts.js",
         "/js/transactions.js",
         "/js/budgets.js",
+        "/js/live.js",
     ):
         resp = client.get(path)
         assert resp.status_code == 200, f"Expected 200 for {path}, got {resp.status_code}"
@@ -275,5 +276,59 @@ def test_manual_add_transaction(client):
     assert dash["total_income"] == 15000.0
     assert dash["total_expenses"] == 450.0
     assert dash["savings"] == 14550.0
+
+
+def test_live_sms_parser_and_webhook_sync(client):
+    register_and_login(client)
+
+    # 1. Parse Bank/UPI SMS alert while logged in
+    sms_resp = client.post(
+        "/api/transactions/parse-sms",
+        json={
+            "sms_text": "Rs. 640.00 debited from A/c **4521 on 05-12-2026 to VPA zomato@okicici (UPI Ref 998811)."
+        },
+    )
+    assert sms_resp.status_code == 201
+    sms_txn = sms_resp.get_json()["transaction"]
+    assert sms_txn["merchant"] == "Zomato"
+    assert sms_txn["category"] == "Food"
+    assert sms_txn["payment_mode"] == "UPI"
+    assert sms_txn["amount"] == 640.0
+
+    # 2. Fetch personal webhook token, then simulate an external webhook call after logging out
+    token = client.get("/api/transactions/webhook-info").get_json()["webhook_token"]
+    assert len(token) >= 16
+
+    client.post("/api/auth/logout")
+
+    # Invalid token rejected
+    bad_hook = client.post(
+        "/api/transactions/live-webhook",
+        headers={"X-Webhook-Token": "wrong-token"},
+        json={"sms_text": "INR 500 spent at Amazon"},
+    )
+    assert bad_hook.status_code == 401
+
+    # Valid token succeeds externally without browser session
+    hook_resp = client.post(
+        "/api/transactions/live-webhook",
+        headers={"X-Webhook-Token": token},
+        json={"sms_text": "INR 2,499.00 spent on HDFC Card xx8812 at AMAZON PAY INDIA on 05-12-2026."},
+    )
+    assert hook_resp.status_code == 201
+    hook_txn = hook_resp.get_json()["transaction"]
+    assert hook_txn["category"] == "Shopping"
+    assert hook_txn["payment_mode"] == "Card"
+    assert hook_txn["amount"] == 2499.0
+
+    # 3. Log back in and verify live-status reflects latest transaction
+    client.post(
+        "/api/auth/login",
+        json={"email": "aarav@example.com", "password": "password123"},
+    )
+    live = client.get("/api/transactions/live-status").get_json()
+    assert live["count"] == 2
+    assert live["latest_id"] == hook_txn["id"]
+
 
 

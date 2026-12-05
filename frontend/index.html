@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=2" />
+  <link rel="stylesheet" href="/css/styles.css?v=3" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -100,6 +100,10 @@
           <span class="nav-icon">🎯</span>
           <span>Monthly Budget</span>
         </button>
+        <button class="nav-item" data-section="live" type="button">
+          <span class="nav-icon">⚡</span>
+          <span>Live Sync &amp; SMS</span>
+        </button>
         <button class="nav-item" data-section="reports" type="button">
           <span class="nav-icon">📄</span>
           <span>Export Reports</span>
@@ -130,6 +134,10 @@
         </div>
 
         <div class="topbar-actions">
+          <button id="live-sync-toggle" class="live-pill active" type="button" title="Automatically detects incoming online transactions">
+            <span class="live-dot"></span>
+            <span id="live-sync-label">Live Sync: ON</span>
+          </button>
           <label class="inline-select-label" for="global-month-filter">
             <span>Month:</span>
             <select id="global-month-filter" class="select-input">
@@ -450,7 +458,52 @@
         </div>
       </section>
 
-      <!-- SECTION 5: REPORTS & EXPORT -->
+      <!-- SECTION 5: LIVE SYNC & SMS READER -->
+      <section id="section-live" class="page-section hidden">
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>Bank / UPI SMS Alert Reader</h3>
+            <p class="muted">
+              Paste a bank or UPI SMS alert below. RupeeWise automatically extracts the amount, merchant, payment mode, date, and category—without connecting to any real bank account.
+            </p>
+
+            <div class="preset-chips">
+              <button class="chip-btn" type="button" data-sms-preset="swiggy">Sample: Swiggy UPI</button>
+              <button class="chip-btn" type="button" data-sms-preset="amazon">Sample: Amazon Card</button>
+              <button class="chip-btn" type="button" data-sms-preset="salary">Sample: Salary Credit</button>
+            </div>
+
+            <form id="sms-parse-form" class="stack-form">
+              <div class="form-group">
+                <label for="sms-input">Bank / UPI Notification Text</label>
+                <textarea id="sms-input" class="sms-textarea" rows="4" placeholder="e.g. Rs. 485.50 debited from A/c **4521 on 05-12-2026 to VPA swiggy@okicici (UPI Ref 634019283)." required></textarea>
+              </div>
+              <button type="submit" class="btn btn-primary">Read SMS &amp; Add Live</button>
+            </form>
+
+            <div id="sms-result" class="alert hidden mt-20"></div>
+          </div>
+
+          <div class="card">
+            <h3>Simulate Live Online Payment (Webhook)</h3>
+            <p class="muted">
+              Whenever an online payment arrives via webhook or another device while <strong>Live Sync</strong> is ON, the dashboard updates automatically without refreshing.
+            </p>
+
+            <div class="btn-row mt-20">
+              <button id="simulate-live-btn" class="btn btn-secondary" type="button">⚡ Simulate Live UPI Payment</button>
+            </div>
+
+            <div class="divider"></div>
+            <h4>Trigger From PowerShell (Live Demo)</h4>
+            <p class="muted small-text">Keep the Dashboard tab open in your browser and run this command in PowerShell to watch a live payment appear automatically:</p>
+            <pre id="webhook-curl-sample" class="code-sample">Loading your personal webhook command...</pre>
+            <button id="copy-webhook-btn" class="btn btn-outline" type="button">Copy PowerShell Command</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 6: REPORTS & EXPORT -->
       <section id="section-reports" class="page-section hidden">
         <div class="card">
           <h3>Export Financial Reports</h3>
